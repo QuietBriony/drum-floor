@@ -32,6 +32,10 @@ class PwaStaticContractChecks(unittest.TestCase):
         html = read_text("index.html")
         sw = read_text("sw.js")
         self.assertIn('href="manifest.webmanifest"', html)
+        self.assertIn(
+            'href="https://music-stack.pages.dev/lyric-lab.html?listen=dub&amp;tool=drum-floor#listen-notes" '
+            'target="_blank" rel="noopener noreferrer"', html
+        )
         self.assertIn('navigator.serviceWorker.register("./sw.js")', html)
         # Per BL-011 style: pattern-based, no hardcoded number — the lockstep
         # drift check elsewhere catches mismatched bumps.
@@ -41,6 +45,14 @@ class PwaStaticContractChecks(unittest.TestCase):
         self.assertRegex(sw, r"const VERSION = `\$\{CACHE_PREFIX\}-v\d+`")
         self.assertRegex(sw, r'"style\.css\?v=pwa-\d+"')
         self.assertRegex(sw, r'"app\.js\?v=pwa-\d+"')
+        version = re.search(r'\$\{CACHE_PREFIX\}-v(\d+)', sw).group(1)
+        for file in ("sw.js", "index.html", "app.js", "src/session-adapter.js"):
+            self.assertEqual(set(re.findall(r'\?v=pwa-(\d+)', read_text(file))), {version}, file)
+        self.assertIn('!url.searchParams.has("v")', sw)
+        for module in ("app.js", "src/session-adapter.js"):
+            for dependency in re.findall(r'from "\./([^"]+)"', read_text(module)):
+                path = (Path(module).parent / dependency).as_posix()
+                self.assertIn(f'"{path}"', sw, f"offline import from {module} must match its exact URL")
 
     def test_precache_targets_exist(self) -> None:
         sw = read_text("sw.js")

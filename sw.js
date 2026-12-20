@@ -7,7 +7,7 @@
 ========================================================= */
 
 const CACHE_PREFIX = "drum-floor-pwa";
-const VERSION = `${CACHE_PREFIX}-v8`;
+const VERSION = `${CACHE_PREFIX}-v9`;
 const STATIC_CACHE = `${VERSION}-static`;
 const RUNTIME_CACHE = `${VERSION}-runtime`;
 const SCOPE_URL = new URL(self.registration.scope);
@@ -15,21 +15,21 @@ const SCOPE_URL = new URL(self.registration.scope);
 const PRECACHE_URLS = [
   "./",
   "index.html",
-  "style.css?v=pwa-8",
-  "app.js?v=pwa-8",
+  "style.css?v=pwa-9",
+  "app.js?v=pwa-9",
   "manifest.webmanifest",
   "profiles/groove-profiles.json",
   "patterns/drum-pattern-frames.json",
   "src/audio-analysis.js",
-  "src/audio-engine.js?v=pwa-8",
+  "src/audio-engine.js?v=pwa-9",
   "src/contracts.js",
   "src/coplayer.js",
   "src/groove-engine.js",
   "src/manual-controls.js",
   "src/midi-output.js",
-  "src/music-session-adapter.js",
-  "src/session-adapter.js",
-  "src/ui-render.js",
+  "src/music-session-adapter.js?v=pwa-9",
+  "src/session-adapter.js?v=pwa-9",
+  "src/ui-render.js?v=pwa-9",
   "icons/icon-96.png",
   "icons/icon-192.png",
   "icons/icon-512.png",
@@ -44,7 +44,8 @@ self.addEventListener("install", (event) => {
       .then((cache) =>
         Promise.all(
           PRECACHE_URLS.map((url) =>
-            cache.add(url).catch((error) => {
+            cache.add(new Request(new URL(url, SCOPE_URL), { cache: "reload" })).catch((error) => {
+              if (url === "index.html" || /\.(js|css|json)(\?|$)/.test(url)) throw error;
               console.warn("[Drum Floor SW] precache miss:", url, error);
             })
           )
@@ -88,11 +89,11 @@ function isDataRequest(url) {
   return isLocalAppUrl(url) && (url.pathname.includes("/profiles/") || url.pathname.includes("/patterns/")) && url.pathname.endsWith(".json");
 }
 
-function matchCachedRequest(request, options = {}) {
-  return caches.match(request).then((cached) => {
-    if (cached || !options.ignoreSearch) return cached;
-    return caches.match(request, { ignoreSearch: true });
-  });
+async function matchCachedRequest(request, options = {}) {
+  const cache = await caches.open(STATIC_CACHE);
+  const cached = await cache.match(request);
+  if (cached || !options.ignoreSearch) return cached;
+  return cache.match(request, { ignoreSearch: true });
 }
 
 self.addEventListener("fetch", (event) => {
@@ -113,7 +114,7 @@ self.addEventListener("fetch", (event) => {
           }
           return response;
         })
-        .catch(() => matchCachedRequest(request, { ignoreSearch: true }).then((cached) => cached || caches.match("index.html")))
+        .catch(async () => (await matchCachedRequest(request, { ignoreSearch: true })) || matchCachedRequest("index.html"))
     );
     return;
   }
@@ -128,13 +129,13 @@ self.addEventListener("fetch", (event) => {
           }
           return response;
         })
-        .catch(() => matchCachedRequest(request, { ignoreSearch: true }))
+        .catch(async () => (await (await caches.open(RUNTIME_CACHE)).match(request)) || matchCachedRequest(request, { ignoreSearch: true }))
     );
     return;
   }
 
   event.respondWith(
-    matchCachedRequest(request, { ignoreSearch: true }).then((cached) => {
+    matchCachedRequest(request, { ignoreSearch: !url.searchParams.has("v") }).then((cached) => {
       if (cached) return cached;
       return fetch(request).then((response) => {
         if (response.ok) {

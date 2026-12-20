@@ -1,12 +1,12 @@
 import { AudioInputAnalyzer } from "./src/audio-analysis.js";
-import { AudioEngine } from "./src/audio-engine.js?v=pwa-8";
+import { AudioEngine } from "./src/audio-engine.js?v=pwa-9";
 import { createGrooveDecision, createManualIntent, updatePhraseMemory } from "./src/coplayer.js";
 import { defaultBandInputFrame, defaultControls, sanitizeControls } from "./src/contracts.js";
 import { generateGrooveBar } from "./src/groove-engine.js";
 import { createControlState, randomizeVariation, tapTempo, updateControl } from "./src/manual-controls.js";
 import { MidiOutput } from "./src/midi-output.js";
-import { translateMusicSessionPacket } from "./src/music-session-adapter.js?v=band-room-bpm-1";
-import { renderAll, renderLoadError } from "./src/ui-render.js?v=organic-flow-v2";
+import { translateMusicSessionPacket } from "./src/music-session-adapter.js?v=pwa-9";
+import { renderAll, renderLoadError } from "./src/ui-render.js?v=pwa-9";
 
 const MUSIC_STACK_PACKET_STORAGE_KEY = "qb:music-stack:latest-packet:v1";
 const MUSIC_STACK_CHANNEL_NAME = "qb:music-stack:v1";

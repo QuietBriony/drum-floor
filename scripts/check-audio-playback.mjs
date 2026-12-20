@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { AudioEngine } from "../src/audio-engine.js";
+import { createDrumFloorSessionAdapter } from "../src/session-adapter.js";
 import { MidiOutput } from "../src/midi-output.js";
 
 let allocations = 0;
@@ -36,6 +37,46 @@ engine.noiseHit(20,0.5,"bandpass",4000,0.12);
 engine.stop();
 assert.equal(engine.activeVoices.size, 0);
 assert.equal(sources.at(-1).stopped, true, "STOP must cancel a not-yet-started voice");
+
+// The Trio schedules the entire bar in advance using the piano's own clock.
+// Exercise the real adapter and real drum graph with an inert audio sink.
+const trioVoices = [];
+function trioVoice() {
+  const voice = { ...node(), stop(at) { this.end = at; } };
+  trioVoices.push(voice);
+  return voice;
+}
+let unlock;
+const shared = { ...context,
+  createBufferSource:trioVoice, createOscillator:trioVoice,
+  createDelay:() => ({ ...node(), delayTime:param() }),
+  createDynamicsCompressor:() => ({ ...node(), threshold:param(), knee:param(), ratio:param(), attack:param(), release:param() }),
+  resume: () => new Promise(resolve => { unlock=resolve; }) };
+const trio = createDrumFloorSessionAdapter({
+  audioContext: shared, softGlue: 1,
+  profiles: JSON.parse(readFileSync("profiles/groove-profiles.json","utf8")).profiles,
+  frames: JSON.parse(readFileSync("patterns/drum-pattern-frames.json","utf8")).frames
+});
+await trio.load();
+assert.equal(trio.scheduleBar().scheduled, false, "Metadata alone never starts the drum graph");
+await trio.start();
+assert.equal(trio.scheduleBar({startTime:2}).scheduled, true);
+assert.ok(trioVoices.some(voice => voice.time > 2 && Number.isFinite(voice.end)));
+trio.stop();
+assert.ok(trioVoices.every(voice => voice.end === undefined && voice.disconnected), "STOP releases all remaining hits");
+assert.equal(trio.scheduleBar().scheduled, false, "A late loop cannot add another bar");
+shared.state = "suspended";
+const unlocking = trio.start();
+await Promise.resolve();
+trio.panic();
+unlock();
+assert.equal((await unlocking).status,"panic");
+assert.equal(trio.scheduleBar().scheduled, false);
+shared.state = "running";
+await trio.start();
+assert.equal(trio.scheduleBar({startTime:6}).scheduled, true);
+trio.stop();
+assert.ok(trioVoices.every(voice => voice.disconnected));
 
 const app = readFileSync("app.js", "utf8");
 function fn(name) {
@@ -99,4 +140,4 @@ timer.fn();
 assert.ok(Math.abs(midiTimes[0]-1080) < 1e-8, "MIDI and audio must share the 80 ms future bar start");
 sb.stopPlayback();
 delete globalThis.window;
-console.log("Drum Floor audio playback passed: pooled noise, source cleanup, fixed clock, pending STOP and MIDI phase");
+console.log("Drum Floor audio playback passed: pooled noise, Trio STOP, pending PANIC, fixed clock, pending STOP and MIDI phase");

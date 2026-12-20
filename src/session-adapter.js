@@ -1,8 +1,8 @@
 import { createGrooveDecision, createManualIntent, updatePhraseMemory } from "./coplayer.js";
 import { defaultBandInputFrame, defaultControls, hashString, sanitizeControls } from "./contracts.js";
 import { generateGrooveBar } from "./groove-engine.js";
-import { AudioEngine } from "./audio-engine.js?v=pwa-5";
-import { translateMusicSessionPacket } from "./music-session-adapter.js";
+import { AudioEngine } from "./audio-engine.js?v=pwa-9";
+import { translateMusicSessionPacket } from "./music-session-adapter.js?v=pwa-9";
 
 const DEFAULT_SESSION = Object.freeze({
   bpm: 72,
@@ -93,6 +93,8 @@ export function createDrumFloorSessionAdapter(options = {}) {
     softGlue: Number.isFinite(options.softGlue) ? options.softGlue : 0,
   });
 
+  let playbackGeneration = 0;
+  let playing = false;
   const state = {
     loaded: false,
     profiles: options.profiles || [],
@@ -167,23 +169,32 @@ export function createDrumFloorSessionAdapter(options = {}) {
     }
     state.loaded = true;
     state.controls = buildControls(activeProfile());
-    state.status = "loaded";
+    if (state.status === "idle") state.status = "loaded";
     return snapshot();
   }
 
   async function start() {
+    const generation = ++playbackGeneration;
     await load();
+    if (generation !== playbackGeneration) return snapshot();
     await audioEngine.resume();
+    if (generation !== playbackGeneration) return snapshot();
+    playing = true;
     state.status = "started";
     return snapshot();
   }
 
   function stop() {
+    ++playbackGeneration;
+    playing = false;
+    audioEngine.stop();
     state.status = "stopped";
     return snapshot();
   }
 
   function panic() {
+    ++playbackGeneration;
+    playing = false;
     audioEngine.panic();
     state.status = "panic";
     return snapshot();
@@ -228,6 +239,7 @@ export function createDrumFloorSessionAdapter(options = {}) {
 
   function scheduleBar(options = {}) {
     if (!state.loaded) return { scheduled: false, bar: null, reason: "not-loaded" };
+    if (!playing) return { scheduled: false, bar: null, reason: "not-playing" };
     const context = audioEngine.ensure();
     const startTime = Number.isFinite(options.startTime) ? options.startTime : context.currentTime + 0.05;
     const barIndex = Number.isFinite(options.barIndex) ? options.barIndex : state.memory.barIndex;
